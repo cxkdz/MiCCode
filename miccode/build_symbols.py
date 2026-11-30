@@ -25,25 +25,19 @@ import re
 import sys
 import time
 
-# 只解析练习会用到的模块，避免把 CoreModule 之外的冷门模块全塞进来
-MODULES = [
-    "UnityEngine.CoreModule.xml",
-    "UnityEngine.PhysicsModule.xml",
-    "UnityEngine.Physics2DModule.xml",
-    "UnityEngine.AnimationModule.xml",
-    "UnityEngine.AudioModule.xml",
-    "UnityEngine.InputLegacyModule.xml",
-    "UnityEngine.ParticleSystemModule.xml",
-    "UnityEngine.AIModule.xml",
-    "UnityEngine.TilemapModule.xml",
-    "UnityEngine.TextRenderingModule.xml",
-    "UnityEngine.UIModule.xml",            # Canvas / CanvasGroup / CanvasRenderer
-    "UnityEngine.UnityWebRequestModule.xml",  # UnityWebRequest
-    "UnityEngine.AssetBundleModule.xml",   # AssetBundle
-    "UnityEngine.VideoModule.xml",         # VideoPlayer
-    "UnityEngine.GridModule.xml",          # 2D 网格
-    "UnityEngine.JSONSerializeModule.xml", # JsonUtility
-]
+def discover_modules(src):
+    """Find every Unity runtime API module in an Editor Managed directory.
+
+    Unity adds, removes, and splits modules between releases. A fixed allowlist
+    silently hides entire APIs (such as UIElements, XR, VFX, and modules added
+    after this script was written). UnityEditor XML files do not match this
+    pattern.
+    """
+    return sorted(
+        name for name in os.listdir(src)
+        if name.startswith("UnityEngine.") and name.endswith("Module.xml")
+        and os.path.isfile(os.path.join(src, name))
+    )
 
 DOC_LIMIT = 160          # 摘要截断长度，控制 JSON 体积
 INCLUDE_EDITOR = False   # 是否也收录 UnityEditor.*（练习用不到，默认关）
@@ -136,21 +130,18 @@ def parse_method(full, node):
     return owner, meth, sig
 
 
-def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        sys.exit(1)
-    src = sys.argv[1]
-    out_path = "symbols.json"
-    if "-o" in sys.argv:
-        out_path = sys.argv[sys.argv.index("-o") + 1]
-
+def build(src, out_path="symbols.json"):
+    """Build and write the symbols index from a Unity Managed XML directory."""
     symbols = {}
     types = set()
     ns_map = {}     # 类型短名 -> 命名空间，前端自动补 using 用
     module_stats = {}
 
-    for mod in MODULES:
+    modules = discover_modules(src)
+    if not modules:
+        raise FileNotFoundError("没有找到 UnityEngine.*Module.xml：%s" % src)
+
+    for mod in modules:
         path = os.path.join(src, mod)
         if not os.path.exists(path):
             continue
@@ -259,7 +250,7 @@ def main():
         print("  %-46s %6d 条" % ("<BCL 手写补充>", bcl_count))
         if hasattr(bcl_symbols, "BCL_NS"):
             ns_map.update(bcl_symbols.BCL_NS)
-        # UGUI / TextMesh Pro 来自独立 Package，不在 UnityEngine XML 白名单中。
+        # UGUI / TextMesh Pro 来自独立 Package，不在运行时模块 XML 目录中。
         if hasattr(bcl_symbols, "PACKAGE_NS"):
             ns_map.update(bcl_symbols.PACKAGE_NS)
     except ImportError:
@@ -290,6 +281,18 @@ def main():
     print("\n总计 %d 条索引项（XML %d + 手写补充 %d）/ %d 个类型" %
           (total_members, xml_members, bcl_count, len(types)))
     print("输出 %s（%.0f KB）" % (out_path, size))
+    return data
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        sys.exit(1)
+    src = sys.argv[1]
+    out_path = "symbols.json"
+    if "-o" in sys.argv:
+        out_path = sys.argv[sys.argv.index("-o") + 1]
+    build(src, out_path)
 
 
 if __name__ == "__main__":

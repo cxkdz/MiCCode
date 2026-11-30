@@ -46,6 +46,7 @@
 
   main { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
   #editorWrap { flex: 1 1 58%; min-height: 0; overflow: hidden; position: relative; }
+  #editorWrap, #outputWrap { min-width: 0; }
   .CodeMirror { height: 100%; font-family: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace; font-size: 13.5px; line-height: 1.55; }
   .CodeMirror-gutters { border-right: 1px solid #2c2c2c; }
 
@@ -54,7 +55,7 @@
     border-top: 1px solid #333; background: #141414;
   }
   #outHead {
-    display: flex; align-items: center; gap: 10px; padding: 5px 12px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 5px 12px;
     color: #8a8a8a; font-size: 12px; border-bottom: 1px solid #262626; flex: 0 0 auto;
   }
   #outHead .spacer { flex: 1; }
@@ -64,6 +65,37 @@
     font-family: "JetBrains Mono", Consolas, monospace; font-size: 12.5px;
     white-space: pre-wrap; word-break: break-word; color: #cfcfcf;
   }
+  #editorDivider {
+    flex: 0 0 8px; position: relative; z-index: 2; background: #141414;
+    cursor: row-resize; touch-action: none; outline: none;
+  }
+  #editorDivider::after {
+    content: ""; position: absolute; inset: 3px 0; background: #313131;
+    transition: background .12s;
+  }
+  #editorDivider:hover::after, #editorDivider:focus-visible::after,
+  #editorDivider.dragging::after { background: #4f91c5; }
+  button:focus-visible, select:focus-visible, [role="button"]:focus-visible {
+    outline: 2px solid #6aa5d5; outline-offset: 2px;
+  }
+  #findBar {
+    position: fixed; z-index: 240; top: 56px; right: 12px; width: min(490px, calc(100vw - 24px));
+    display: none; flex-direction: column; gap: 6px; padding: 8px;
+    background: #191919; border: 1px solid #3a3a3a; border-radius: 8px;
+    box-shadow: 0 8px 28px #000b;
+  }
+  #findBar.open { display: flex; }
+  .findRow { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .findRow input {
+    min-width: 0; flex: 1; background: #101010; border: 1px solid #383838; border-radius: 5px;
+    padding: 6px 8px; color: #e3e3e3; font: inherit; font-size: 13px; outline: none;
+  }
+  .findRow input:focus { border-color: #5484ac; }
+  .findRow button { padding: 5px 8px; }
+  #findReplaceRow { display: none; }
+  #findBar.replace #findReplaceRow { display: flex; }
+  #findCount { min-width: 58px; text-align: center; color: #8c8c8c; font-size: 11.5px; }
+  .search-match { background: #886a2550; border-bottom: 1px solid #d4a747; }
   #stdinPanel { flex: 0 0 auto; border-bottom: 1px solid #242424; }
   #stdinPanel summary {
     padding: 5px 12px; color: #858585; font-size: 11.5px; cursor: pointer;
@@ -295,6 +327,8 @@
   @media (min-width: 900px) {
     main { flex-direction: row; }
     #editorWrap { flex: 1 1 62%; }
+    #editorDivider { flex-basis: 8px; cursor: col-resize; }
+    #editorDivider::after { inset: 0 3px; }
     #outputWrap { flex: 1 1 38%; border-top: 0; border-left: 1px solid #333; }
   }
 
@@ -334,8 +368,8 @@
     <option value="csharp">C# 脚本</option>
     <option value="unity">Unity 脚本</option>
   </select>
-  <button id="run">▶ 运行</button>
-  <button id="fileBtn" title="保存 / 打开 / 新建（Ctrl+S）">文件</button>
+  <button id="run" title="运行当前程序（Ctrl+Enter）" aria-keyshortcuts="Control+Enter">▶ 运行</button>
+  <button id="fileBtn" title="文件面板（Ctrl+O）；保存（Ctrl+S）；另存为（Ctrl+Shift+S）">文件</button>
   <select id="samples">
     <option value="">载入示例…</option>
   </select>
@@ -346,12 +380,13 @@
 
 <main>
   <div id="editorWrap"><textarea id="code"></textarea></div>
+  <div id="editorDivider" role="separator" aria-orientation="horizontal" aria-label="调整编辑器与输出区大小" aria-valuemin="20" aria-valuemax="80" aria-valuenow="70" tabindex="0" title="拖动调整编辑器和输出区大小，也可用方向键调整"></div>
   <div id="outputWrap">
     <div id="outHead">
       <span>输出</span>
       <span id="runInfo"></span>
       <span class="spacer"></span>
-      <button id="askBtn" title="复制当前代码到剪贴板，粘给 AI（Ctrl+Shift+C）">发给搭档</button>
+      <button id="askBtn" title="复制当前代码到剪贴板，粘给 AI（Ctrl+Shift+C）" aria-keyshortcuts="Control+Shift+C">发给搭档</button>
       <button id="dsBtn" title="点一下分屏到旁边；点右边 ▾ 或长按换搭子">
         <span id="dsBtnIcon"></span>
         <span id="dsBtnText">选搭子</span>
@@ -369,15 +404,31 @@
 
 <footer id="sigbar">
   <div id="sigText"><span class="muted">光标停在标识符上，这里显示签名</span></div>
-  <button id="formatBtn" title="按 C# 语法整理缩进；有选区时只整理选中行（Alt+Shift+F）">整理缩进</button>
-  <button id="hintBtn" title="手动弹出补全列表">补全</button>
+  <button id="findBtn" title="查找 / 替换（Ctrl+F / Ctrl+H）" aria-keyshortcuts="Control+F Control+H">查找</button>
+  <button id="formatBtn" title="按 C# 语法整理缩进；有选区时只整理选中行（Alt+Shift+F）" aria-keyshortcuts="Alt+Shift+F">整理缩进</button>
+  <button id="hintBtn" title="手动弹出补全列表（Ctrl+Space）" aria-keyshortcuts="Control+Space">补全</button>
 </footer>
+
+<div id="findBar" role="search" aria-label="在代码中查找">
+  <div class="findRow">
+    <input id="findInput" type="search" placeholder="查找 · Enter 下一个，Shift+Enter 上一个" autocomplete="off" spellcheck="false" aria-label="查找文本">
+    <span id="findCount" aria-live="polite"></span>
+    <button id="findPrev" type="button" title="上一个（Shift+Enter）" aria-label="上一个匹配项">↑</button>
+    <button id="findNext" type="button" title="下一个（Enter）" aria-label="下一个匹配项">↓</button>
+    <button id="findClose" type="button" title="关闭（Escape）" aria-label="关闭查找">×</button>
+  </div>
+  <div id="findReplaceRow" class="findRow">
+    <input id="replaceInput" type="text" placeholder="替换为" autocomplete="off" spellcheck="false" aria-label="替换文本">
+    <button id="replaceOne" type="button">替换</button>
+    <button id="replaceAll" type="button">全部替换</button>
+  </div>
+</div>
 
 <div id="tip"></div>
 <div id="toast"></div>
 
 <div id="pickWrap">
-  <div id="pickBox">
+  <div id="pickBox" role="dialog" aria-modal="true" aria-label="选择搭子">
     <div id="pickHead">
       <span>选择搭子</span>
       <button id="pickClose" title="关闭">×</button>
@@ -395,7 +446,7 @@
 </div>
 
 <div id="fileWrap">
-  <div id="fileBox">
+  <div id="fileBox" role="dialog" aria-modal="true" aria-label="文件管理">
     <div id="pickHead">
       <span>文件</span>
       <button id="fileClose" title="关闭">×</button>
@@ -441,7 +492,7 @@ const KEYWORDS = [
   "get","set","value","yield","await","async","is","as","typeof","sizeof","operator","where","lock"
 ];
 
-const APP_VERSION = "2.10";
+const APP_VERSION = "2.11";
 
 // 白名单：这些类型在候选里排最前，避免被 ParticleCollisionEvent 之类的冷门类型挤掉
 const COMMON_TYPES = [
@@ -454,7 +505,7 @@ const COMMON_TYPES = [
   "Button","Image","RawImage","Text","Toggle","Slider","InputField","Dropdown","ScrollRect",
   "Selectable","CanvasScaler","GraphicRaycaster","EventSystem","EventTrigger","BaseEventData","PointerEventData",
   "TMP_Text","TextMeshProUGUI","TextMeshPro","TMP_InputField",
-  "Path","File","Directory","StreamReader","StreamWriter","MemoryStream","Task","Regex","Guid",
+  "PlayerPrefs","Path","File","Directory","StreamReader","StreamWriter","MemoryStream","Task","Regex","Guid",
   "Space","KeyCode","LayerMask","Ray","RaycastHit","Bounds","Color",
   "Console","String","Math","StringBuilder","List","Dictionary","Array","Convert",
   "IEnumerator","IEnumerable","IDisposable","Queue","Stack","HashSet",
@@ -665,6 +716,7 @@ let VARS = {};                // 当前文件的局部变量表： "sb" -> "Stri
 let BASE_TYPES = [];          // 当前文件里 class X : Base 的基类
 let MEMBER_POOL = [];         // 去重后的全部成员名，用于"直接打成员名"的补全
 let ready = false;
+let UNITY_TYPE_SET = new Set();
 
 let MODE = "csharp";          // "csharp" = 只用基础类库；"unity" = 加上 UnityEngine API
 let modeExplicitlySelected = false;
@@ -710,13 +762,40 @@ const API_BASE = (location.hostname === "miccode.local") ? "http://127.0.0.1:808
 let SERVER_OK = false;        // 编译服务是否在线（不影响编辑和补全）
 
 const $ = (id) => document.getElementById(id);
+function codeForAnalysis(code) {
+  // Process strings and comments together so URLs inside strings are not parsed
+  // as comments, and examples in comments cannot introduce variables or types.
+  return String(code || "").replace(/@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
+    function (match) { return match.replace(/[^\r\n]/g, " "); });
+}
 function containsUnityCode(code) {
-  const clean = String(code || "")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\/\/.*$/gm, " ")
-    .replace(/@?"(?:\\.|[^"\\])*"/g, '""')
-    .replace(/'(?:\\.|[^'\\])*'/g, "''");
-  return /\busing\s+(?:UnityEngine(?:\.[\w.]+)?|TMPro)\s*;|\b(?:MonoBehaviour|ScriptableObject|Coroutine|WaitForSeconds(?:Realtime)?|WaitUntil|WaitWhile|GameObject|Transform|Vector[234]|Quaternion|Mathf|TextMeshProUGUI|TMP_Text|TMP_InputField|EventSystem|EventTrigger)\b|\byield\s+return\s+new\s+WaitFor/.test(clean);
+  const clean = codeForAnalysis(code);
+  if (/\busing\s+(?:global\s*::\s*)?(?:UnityEngine(?:\.[\w.]+)?|TMPro)\s*;/.test(clean)) return true;
+  const common = new Set([
+    "MonoBehaviour", "ScriptableObject", "Coroutine", "WaitForSeconds", "WaitForSecondsRealtime",
+    "WaitUntil", "WaitWhile", "GameObject", "Transform", "Vector2", "Vector3", "Vector4",
+    "Quaternion", "Mathf", "TextMeshProUGUI", "TMP_Text", "TMP_InputField", "EventSystem", "EventTrigger"
+  ]);
+  // Recognize the complete Unity index, including PlayerPrefs and optional modules.
+  // Restrict matches to type declarations or member access so a common word such
+  // as "Time" in ordinary prose/identifiers doesn't flip an unrelated C# script.
+  const used = new Set(clean.match(/\b[A-Za-z_]\w*\b/g) || []);
+  for (const name of used) {
+    if (!UNITY_TYPE_SET.has(name) && !common.has(name)) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const usage = new RegExp("\\b((?:global\\s*::\\s*)?(?:[A-Za-z_]\\w*\\s*\\.\\s*)*)" + escaped + "\\b", "g");
+    let match;
+    while ((match = usage.exec(clean))) {
+      const qualifier = match[1].replace(/\s/g, "").replace(/^global::/, "");
+      // Unity's VirtualTexturing.System must not capture the System namespace.
+      // Qualified BCL names such as System.Diagnostics.Debug and
+      // System.Numerics.Vector3 also belong to their written namespace.
+      if (qualifier ? !/^(?:UnityEngine|TMPro)\./.test(qualifier) : name === "System") continue;
+      const after = clean.slice(usage.lastIndex);
+      if (common.has(name) || /^(?:\s*\.|\s*(?:<[^;{}]*>)?\s+[A-Za-z_]\w*\s*(?:[=;,)]|\[))/.test(after)) return true;
+    }
+  }
+  return false;
 }
 function storageGet(key) {
   try { return localStorage.getItem(key); } catch (e) {
@@ -774,6 +853,12 @@ async function loadSymbols() {
     }
     BCL_SET = new Set(data.bcl || []);
     NSMAP = data.ns || {};
+    UNITY_TYPE_SET = new Set(Object.keys(NSMAP).filter(function (name) {
+      const ns = NSMAP[name];
+      return !BCL_SET.has(name) && (ns.startsWith("UnityEngine") || ns === "TMPro");
+    }));
+    if (!modeExplicitlySelected && containsUnityCode(cm.getValue())) MODE = "unity";
+    $("mode").value = MODE;
 
     // 别名对齐：手写 BCL 的类型键是 string/object（C# 关键字），
     // 而 Unity XML 解析出来的是 String/Object，两套键并存导致
@@ -875,24 +960,29 @@ function scanVars(code) {
 
   // 先剥掉泛型参数：Queue<int> q = new Queue<int>() → Queue q = new Queue()
   // 否则声明里的 <int> 会把 "类型名 变量名" 的正则全部挡住，泛型类型永远推不出
-  const flat = code.replace(/<[^<>(){},\n]*>/g, "");
+  let flat = codeForAnalysis(code);
+  for (let level = 0; level < 12; level++) {
+    const next = flat.replace(/<[^<>;{}\n]*>/g, "");
+    if (next === flat) break;
+    flat = next;
+  }
 
   // var x = new Foo(...)
-  const r1 = /\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+([A-Za-z_][\w.]*)/g;
-  while ((m = r1.exec(flat))) vars[m[1]] = shortType(m[2]);
+  const r1 = /\bvar\s+([A-Za-z_]\w*)\s*=\s*new\s+([A-Za-z_][\w.]*)(\s*\[)?/g;
+  while ((m = r1.exec(flat))) vars[m[1]] = m[3] ? "Array" : shortType(m[2]);
 
   // Foo x = ... / Foo x;
-  const r2 = /\b([A-Za-z_][\w.]*)\s+([a-z_]\w*)\s*(?:=|;|\))/g;
+  const r2 = /\b([A-Za-z_][\w.]*)(\s*\[\s*\])?\s+([A-Za-z_]\w*)\s*(?:=|;|,|\)|\bin\b|\{)/g;
   while ((m = r2.exec(flat))) {
     const t = shortType(m[1]);
     if (t === "var" || t === "return" || t === "new") continue;
-    if (TYPE_SET.has(t)) vars[m[2]] = t;
+    if (TYPE_SET.has(t)) vars[m[3]] = m[2] ? "Array" : t;
   }
 
   // class X : MonoBehaviour —— 记下基类，让 StartCoroutine / transform / gameObject 能直接补全
   BASE_TYPES = [];
   const rBase = /\bclass\s+\w+\s*:\s*([A-Za-z_][\w.]*)/g;
-  while ((m = rBase.exec(code))) {
+  while ((m = rBase.exec(flat))) {
     const t = shortType(m[1]);
     if (TYPE_SET.has(t)) BASE_TYPES.push(t);
   }
@@ -901,6 +991,12 @@ function scanVars(code) {
 }
 
 function resolveType(name) {
+  if ((name === "this" || name === "base") && BASE_TYPES.length) return BASE_TYPES[0];
+  if (VARS[name]) name = VARS[name];
+  if (BASE_TYPES.some(function (type) { return ["MonoBehaviour", "Behaviour", "Component"].includes(type); })) {
+    if (name === "gameObject") return "GameObject";
+    if (name === "transform") return "Transform";
+  }
   // 别名归一化：大小写两种写法指向同一套成员
   if (name === "String") return "string";
   if (name === "Object") return "object";
@@ -908,7 +1004,6 @@ function resolveType(name) {
   if (name === "File") return "SystemFile";
   if (name === "Directory") return "SystemDirectory";
   if (TYPE_SET.has(name)) return name;
-  if (VARS[name]) return VARS[name];
   return null;
 }
 
@@ -916,7 +1011,7 @@ function resolveType(name) {
 function isUnityType(t) {
   if (t === "SystemRandom") return MODE === "unity";
   if (t === "SystemFile" || t === "SystemDirectory") return false;
-  return MODE === "csharp" && TYPE_SET.has(t) && !BCL_SET.has(t);
+  return MODE === "csharp" && (UNITY_TYPE_SET.has(t) || (TYPE_SET.has(t) && !BCL_SET.has(t)));
 }
 
 function isUnityOwner(t) {
@@ -943,6 +1038,47 @@ function ensureVars(cm) {
   varsDirty = false;
 }
 
+// XML member lists don't repeat inherited members. Keep the common Unity class
+// chains explicit so this./component./inherited calls share the same lookup.
+const API_BASE_TYPES = {
+  MonoBehaviour: "Behaviour", Behaviour: "Component", Component: "object",
+  GameObject: "object", Transform: "Component", RectTransform: "Transform",
+  Rigidbody: "Component", Rigidbody2D: "Component", Collider: "Component", Collider2D: "Behaviour",
+  BoxCollider: "Collider", SphereCollider: "Collider", CapsuleCollider: "Collider", MeshCollider: "Collider",
+  BoxCollider2D: "Collider2D", CircleCollider2D: "Collider2D", CapsuleCollider2D: "Collider2D", PolygonCollider2D: "Collider2D",
+  Renderer: "Component", SpriteRenderer: "Renderer", MeshRenderer: "Renderer", SkinnedMeshRenderer: "Renderer",
+  AudioSource: "Behaviour", Camera: "Behaviour", Animator: "Behaviour", Animation: "Behaviour", Light: "Behaviour",
+  Canvas: "Behaviour", CanvasGroup: "Behaviour", UIBehaviour: "MonoBehaviour",
+  Selectable: "UIBehaviour", Button: "Selectable", Toggle: "Selectable", Slider: "Selectable",
+  InputField: "Selectable", Dropdown: "Selectable", ScrollRect: "UIBehaviour",
+  Graphic: "UIBehaviour", MaskableGraphic: "Graphic", Image: "MaskableGraphic", RawImage: "MaskableGraphic", Text: "MaskableGraphic",
+  TMP_Text: "MaskableGraphic", TextMeshProUGUI: "TMP_Text", TextMeshPro: "TMP_Text",
+  TMP_InputField: "Selectable", TMP_Dropdown: "Selectable", EventSystem: "UIBehaviour", EventTrigger: "MonoBehaviour"
+};
+function typeChain(type) {
+  const chain = [];
+  while (type && !chain.includes(type)) {
+    chain.push(type);
+    type = API_BASE_TYPES[type];
+  }
+  return chain;
+}
+function inheritedMembers(type) {
+  const members = new Map();
+  for (const owner of typeChain(type)) {
+    const names = MEMBERS[owner];
+    if (names) names.forEach(function (name) { if (!members.has(name)) members.set(name, owner); });
+  }
+  return members;
+}
+function memberHits(type, member) {
+  for (const owner of typeChain(type)) {
+    const hits = SYM[owner + "." + member];
+    if (hits) return hits;
+  }
+  return null;
+}
+
 /* ============ 补全 ============ */
 function csharpHint(cm) {
   if (!ready) return null;
@@ -950,6 +1086,8 @@ function csharpHint(cm) {
 
   const cur = cm.getCursor();
   const before = cm.getLine(cur.line).slice(0, cur.ch);
+  const token = cm.getTokenAt(cur);
+  if (token.type && /(?:comment|string)/.test(token.type)) return null;
 
   // 情况 A：owner.prefix —— 成员补全
   const mA = /([A-Za-z_]\w*)\.(\w*)$/.exec(before);
@@ -958,14 +1096,14 @@ function csharpHint(cm) {
     const type = resolveType(owner);
     if (!type) return null;                       // 猜不到类型就不弹，避免噪声
     if (isUnityType(type)) return null;
-    const pool = MEMBERS[type];
-    if (!pool) return null;
+    const pool = inheritedMembers(type);
+    if (!pool.size) return null;
 
     const lp = prefix.toLowerCase();
     const list = [];
-    pool.forEach((mem) => {
+    pool.forEach((declaringType, mem) => {
       if (lp && !mem.toLowerCase().startsWith(lp)) return;
-      const hits = SYM[type + "." + mem] || [];
+      const hits = SYM[declaringType + "." + mem] || [];
       const sig = hits.length && hits[0].s ? hits[0].s : "";
       list.push({ text: mem, displayText: mem + sig, className: "hint-member" });
     });
@@ -979,6 +1117,9 @@ function csharpHint(cm) {
   const p = mB[1];
   if (p.length < 1) return null;
   const lp = p.toLowerCase();
+  // In automatic mode show Unity type candidates before the user has finished
+  // spelling a type ("Play" -> PlayerPrefs). Manual C# mode stays restricted.
+  const offerUnityTypes = !modeExplicitlySelected && MODE === "csharp" && p.length >= 3;
 
   const list = [];
   const seen = new Set();
@@ -991,6 +1132,11 @@ function csharpHint(cm) {
     // 选中时要补 using 的候选，挂自定义应用函数
     if (ns) item.hint = function (c, data, comp) {
       c.replaceRange(comp.text, data.from, data.to);
+      if (cls === "hint-type" && offerUnityTypes && UNITY_TYPE_SET.has(comp.text)) {
+        MODE = "unity";
+        $("mode").value = MODE;
+        refreshBadge();
+      }
       if (ensureUsing(ns)) toast("已自动加 using " + ns);
     };
     list.push(item);
@@ -1003,7 +1149,7 @@ function csharpHint(cm) {
 
   // 2) 常用类型（白名单，按使用频率排）
   for (const t of COMMON_TYPES) {
-    if (isUnityType(t)) continue;
+    if (isUnityType(t) && !offerUnityTypes) continue;
     if (t.toLowerCase().startsWith(lp)) push(t, "hint-type", null, namespaceFor(t));
   }
   // 3) 当前文件的局部变量
@@ -1014,9 +1160,9 @@ function csharpHint(cm) {
   // 4) 当前类的基类成员 —— 让 StartCoroutine / transform / gameObject 能直接打出来
   for (const bt of BASE_TYPES) {
     if (isUnityType(bt)) continue;
-    const pool = MEMBERS[bt];
-    if (!pool) continue;
-    pool.forEach((mem) => {
+    const pool = inheritedMembers(bt);
+    if (!pool.size) continue;
+    pool.forEach((owner, mem) => {
       if (mem.toLowerCase().startsWith(lp)) push(mem, "hint-member", null, namespaceFor(bt));
     });
   }
@@ -1025,7 +1171,7 @@ function csharpHint(cm) {
   const tail = [];
   for (const t of TYPES) {
     if (!t.toLowerCase().startsWith(lp)) continue;
-    if (COMMON_SET.has(t) || isUnityType(t)) continue;                        // 第 2 步已入列
+    if (COMMON_SET.has(t) || (isUnityType(t) && !offerUnityTypes)) continue; // 第 2 步已入列
     const base = t.indexOf("<") > 0 ? t.slice(0, t.indexOf("<")) : t;
     if (/^[A-Z]{3,}/.test(t) && !ACRO.has(t)) tail.push(t); // PIX / PCMxxx 这类全大写缩写沉底
     else push(base, "hint-type", t, namespaceFor(base) || namespaceFor(t));
@@ -1054,6 +1200,7 @@ function csharpHint(cm) {
 
 /* ============ 签名查询 ============ */
 function lookupAt(cm, line, ch) {
+  ensureVars(cm);
   const text = cm.getLine(line);
   if (!text) return null;
 
@@ -1072,10 +1219,9 @@ function lookupAt(cm, line, ch) {
   }
 
   if (owner) {
-    if (owner === "this") return { title: "this." + word, hits: SYM[word] || null, owner: null };
     const type = resolveType(owner);
     if (!type) return { title: owner + "." + word, hits: null, owner: "unknown", ownerName: owner };
-    return { title: type + "." + word, hits: SYM[type + "." + word] || null, owner: type };
+    return { title: type + "." + word, hits: memberHits(type, word), owner: type };
   }
 
   // 裸静态名兜底：Destroy / Update / Start 不带 owner 写时去成员池找归属。
@@ -1163,6 +1309,36 @@ function hideTip() {
   $("tip").style.display = "none";
 }
 
+function openDialog(id, focusId) {
+  const wrapper = $(id);
+  if (!wrapper.classList.contains("open")) wrapper._returnFocus = document.activeElement;
+  wrapper.classList.add("open");
+  if (focusId) $(focusId).focus();
+}
+function closeDialog(id) {
+  const wrapper = $(id);
+  const wasOpen = wrapper.classList.contains("open");
+  wrapper.classList.remove("open");
+  if (!wasOpen) return;
+  const previous = wrapper._returnFocus;
+  if (previous && previous.isConnected && !wrapper.contains(previous) && previous.getClientRects().length) previous.focus();
+  else cm.focus();
+}
+document.addEventListener("keydown", function (e) {
+  const wrapper = [$("fileWrap"), $("pickWrap")].find(function (element) { return element.classList.contains("open"); });
+  if (!wrapper || e.key !== "Tab") return;
+  const focusable = Array.from(wrapper.querySelectorAll('button, input, select, [tabindex="0"]')).filter(function (element) {
+    return !element.disabled && element.getClientRects().length;
+  });
+  if (!focusable.length) return;
+  const first = focusable[0], last = focusable[focusable.length - 1];
+  if (e.shiftKey && (document.activeElement === first || !wrapper.contains(document.activeElement))) {
+    e.preventDefault(); last.focus();
+  } else if (!e.shiftKey && (document.activeElement === last || !wrapper.contains(document.activeElement))) {
+    e.preventDefault(); first.focus();
+  }
+}, true);
+
 /* ============ 底部签名栏 ============ */
 const updateSigbar = debounce(function () {
   const bar = $("sigText");
@@ -1217,6 +1393,26 @@ function formatIndentation(editor) {
   c.focus();
   toast(c.getValue() === before ? "缩进已经整齐" : "已整理缩进");
 }
+function toggleLineComments(editor) {
+  const c = editor || cm;
+  const selected = new Set();
+  c.listSelections().forEach(function (range) {
+    const from = CodeMirror.cmpPos(range.anchor, range.head) <= 0 ? range.anchor : range.head;
+    const to = from === range.anchor ? range.head : range.anchor;
+    const last = to.line > from.line && to.ch === 0 ? to.line - 1 : to.line;
+    for (let line = from.line; line <= last; line++) selected.add(line);
+  });
+  const lines = Array.from(selected).filter(function (line) { return cm.getLine(line).trim(); });
+  const remove = lines.length && lines.every(function (line) { return /^\s*\/\//.test(c.getLine(line)); });
+  c.operation(function () {
+    lines.forEach(function (line) {
+      const text = c.getLine(line), ch = /^\s*/.exec(text)[0].length;
+      if (remove) c.replaceRange("", { line: line, ch: ch }, { line: line, ch: ch + (text.slice(ch, ch + 3) === "// " ? 3 : 2) });
+      else c.replaceRange("// ", { line: line, ch: ch });
+    });
+  });
+  c.focus();
+}
 
 const cm = CodeMirror.fromTextArea($("code"), {
   value: STARTERS.csharp,
@@ -1239,6 +1435,9 @@ const cm = CodeMirror.fromTextArea($("code"), {
     "Shift-Tab": function (c) { c.indentSelection("subtract"); },
     "Ctrl-Space": "autocomplete",
     "Cmd-Space": "autocomplete",
+    "Ctrl-/": toggleLineComments,
+    "Cmd-/": toggleLineComments,
+    "Alt-Z": function (c) { c.setOption("lineWrapping", !c.getOption("lineWrapping")); },
     "Alt-Shift-F": function (c) { formatIndentation(c); }
   }
 });
@@ -1319,20 +1518,198 @@ window.__openFilePanel = function () { openFilePanel(true); };
 window.__closeTop = function () {
   // 先关文件面板、搭子选择器，返回 true 表示"已消费"这次返回键
   if ($("fileWrap").classList.contains("open")) {
-    $("fileWrap").classList.remove("open"); return true;
+    closeDialog("fileWrap"); return true;
   }
   if ($("pickWrap").classList.contains("open")) {
-    $("pickWrap").classList.remove("open"); return true;
+    closeDialog("pickWrap"); return true;
   }
   return false;
 };
 
 cm.on("cursorActivity", updateSigbar);
 
+/* 键盘与鼠标查找：Ctrl+F 查找，Ctrl+H 替换；Enter/Shift+Enter 循环跳转。 */
+let searchMarks = [];
+let searchMatches = [];
+let activeSearchIndex = -1;
+let replacingSearch = false;
+let searchTruncated = false;
+function clearSearchMarks() {
+  cm.operation(function () { searchMarks.forEach(function (mark) { mark.clear(); }); });
+  searchMarks = [];
+}
+function refreshSearchMatches() {
+  clearSearchMarks();
+  searchMatches = [];
+  const term = $("findInput").value;
+  const label = $("findCount");
+  if (!term || !$("findBar").classList.contains("open")) {
+    label.textContent = "";
+    activeSearchIndex = -1;
+    return;
+  }
+  const text = cm.getValue();
+  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  let match;
+  while ((match = pattern.exec(text)) && searchMatches.length < 2000) {
+    searchMatches.push({ from: match.index, to: match.index + match[0].length });
+    if (!match[0].length) pattern.lastIndex++;
+  }
+  const more = searchMatches.length === 2000 && match !== null;
+  searchTruncated = more;
+  cm.operation(function () { searchMatches.forEach(function (item) {
+    searchMarks.push(cm.markText(cm.posFromIndex(item.from), cm.posFromIndex(item.to), { className: "search-match" }));
+  }); });
+  if (!searchMatches.length) {
+    activeSearchIndex = -1;
+    label.textContent = "无匹配";
+    return;
+  }
+  if (activeSearchIndex >= searchMatches.length) activeSearchIndex = -1;
+  label.textContent = Math.max(0, activeSearchIndex + 1) + "/" + (more ? "2000+" : searchMatches.length);
+}
+function selectSearchMatch(step) {
+  if (!searchMatches.length) return;
+  if (activeSearchIndex < 0 && step < 0) activeSearchIndex = 0;
+  activeSearchIndex = (activeSearchIndex + step + searchMatches.length) % searchMatches.length;
+  const item = searchMatches[activeSearchIndex];
+  const from = cm.posFromIndex(item.from), to = cm.posFromIndex(item.to);
+  cm.setSelection(from, to);
+  cm.scrollIntoView({ from: from, to: to }, 100);
+  $("findCount").textContent = (activeSearchIndex + 1) + "/" + (searchTruncated ? "2000+" : searchMatches.length);
+}
+function openFindBar(replace) {
+  const bar = $("findBar");
+  bar.classList.add("open");
+  bar.classList.toggle("replace", !!replace);
+  const selection = cm.getSelection();
+  if (selection && !/[\r\n]/.test(selection)) $("findInput").value = selection;
+  refreshSearchMatches();
+  $("findInput").focus();
+  $("findInput").select();
+}
+function closeFindBar() {
+  $("findBar").classList.remove("open");
+  clearSearchMarks();
+  searchMatches = [];
+  $("findCount").textContent = "";
+  cm.focus();
+}
+$("findBtn").addEventListener("click", function () { openFindBar(false); });
+$("findClose").addEventListener("click", closeFindBar);
+$("findInput").addEventListener("input", function () {
+  activeSearchIndex = -1;
+  refreshSearchMatches();
+});
+$("findPrev").addEventListener("click", function () { selectSearchMatch(-1); });
+$("findNext").addEventListener("click", function () { selectSearchMatch(1); });
+$("findInput").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") { e.preventDefault(); selectSearchMatch(e.shiftKey ? -1 : 1); }
+  else if (e.key === "Escape") { e.preventDefault(); closeFindBar(); }
+});
+$("replaceOne").addEventListener("click", function () {
+  if (activeSearchIndex < 0 && searchMatches.length) activeSearchIndex = 0;
+  if (!searchMatches[activeSearchIndex]) return;
+  const item = searchMatches[activeSearchIndex];
+  cm.replaceRange($("replaceInput").value, cm.posFromIndex(item.from), cm.posFromIndex(item.to));
+  refreshSearchMatches();
+  if (searchMatches.length) selectSearchMatch(0);
+});
+$("replaceAll").addEventListener("click", function () {
+  const term = $("findInput").value;
+  if (!term) return;
+  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  const source = cm.getValue();
+  const replacement = $("replaceInput").value;
+  let count = 0;
+  const result = source.replace(pattern, function () { count++; return replacement; });
+  if (!count) return;
+  replacingSearch = true;
+  try {
+    clearSearchMarks();
+    cm.replaceRange(result, { line: 0, ch: 0 }, cm.posFromIndex(source.length), "+replace");
+  } finally { replacingSearch = false; }
+  refreshSearchMatches();
+  toast("已替换 " + count + " 处");
+});
+
+/* 分隔线可鼠标拖动，也可聚焦后用方向键调整编辑区比例。 */
+const editorDivider = $("editorDivider");
+let editorRatio = window.matchMedia("(min-width: 900px)").matches ? 0.62 : 0.70;
+function applyEditorRatio(ratio) {
+  const desktop = window.matchMedia("(min-width: 900px)").matches;
+  const mainRect = document.querySelector("main").getBoundingClientRect();
+  const dividerSize = desktop ? editorDivider.offsetWidth : editorDivider.offsetHeight;
+  const total = Math.max(1, (desktop ? mainRect.width : mainRect.height) - dividerSize);
+  const minimumEditor = desktop ? 280 : 120;
+  const minimumOutput = desktop ? 220 : 90;
+  const minRatio = Math.min(0.8, minimumEditor / total);
+  const maxRatio = Math.max(0.2, 1 - minimumOutput / total);
+  editorRatio = Math.max(minRatio, Math.min(maxRatio, ratio));
+  if (desktop) {
+    editorDivider.setAttribute("aria-orientation", "vertical");
+    $("outputWrap").style.maxHeight = "none";
+    $("editorWrap").style.flex = "0 1 " + Math.round(total * editorRatio) + "px";
+    $("outputWrap").style.flex = "1 1 0px";
+  } else {
+    editorDivider.setAttribute("aria-orientation", "horizontal");
+    $("editorWrap").style.flex = "1 1 0px";
+    $("outputWrap").style.flex = "0 1 " + Math.round(total * (1 - editorRatio)) + "px";
+    $("outputWrap").style.maxHeight = "65%";
+  }
+  editorDivider.setAttribute("aria-valuenow", String(Math.round(editorRatio * 100)));
+  cm.refresh();
+}
+function moveEditorDivider(event) {
+  const rect = document.querySelector("main").getBoundingClientRect();
+  const desktop = window.matchMedia("(min-width: 900px)").matches;
+  const coordinate = desktop ? event.clientX - rect.left : event.clientY - rect.top;
+  const total = desktop ? rect.width - editorDivider.offsetWidth : rect.height - editorDivider.offsetHeight;
+  applyEditorRatio(coordinate / Math.max(1, total));
+}
+editorDivider.addEventListener("pointerdown", function (e) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  editorDivider.classList.add("dragging");
+  editorDivider.setPointerCapture(e.pointerId);
+  editorDivider.focus({ preventScroll: true });
+  moveEditorDivider(e);
+});
+editorDivider.addEventListener("pointermove", function (e) {
+  if (editorDivider.hasPointerCapture(e.pointerId)) moveEditorDivider(e);
+});
+["pointerup", "pointercancel"].forEach(function (name) {
+  editorDivider.addEventListener(name, function () { editorDivider.classList.remove("dragging"); });
+});
+editorDivider.addEventListener("keydown", function (e) {
+  const desktop = window.matchMedia("(min-width: 900px)").matches;
+  const step = e.shiftKey ? 0.10 : 0.03;
+  let next = null;
+  if (e.key === (desktop ? "ArrowLeft" : "ArrowUp")) next = editorRatio - step;
+  else if (e.key === (desktop ? "ArrowRight" : "ArrowDown")) next = editorRatio + step;
+  else if (e.key === "Home") next = 0.2;
+  else if (e.key === "End") next = 0.8;
+  if (next !== null) { e.preventDefault(); applyEditorRatio(next); }
+});
+window.addEventListener("resize", function () {
+  if ($("findBar").classList.contains("open")) refreshSearchMatches();
+  if ($("editorWrap").style.flex || $("outputWrap").style.flex) applyEditorRatio(editorRatio);
+});
+cm.on("change", function () {
+  if (!replacingSearch && $("findBar").classList.contains("open")) refreshSearchMatches();
+});
+
 /* 手动补全：软键盘上没有 Ctrl+Space，留个按钮兜底。
    用 pointerdown + preventDefault，这样编辑器不会失焦、光标不跑。 */
 $("hintBtn").addEventListener("pointerdown", function (e) {
+  if (e.button !== 0) return;
   e.preventDefault();
+  cm.focus();
+  cm.showHint({ hint: csharpHint, completeSingle: false });
+});
+// Enter/Space on a focused button dispatch click without pointerdown.
+$("hintBtn").addEventListener("click", function (e) {
+  if (e.detail !== 0) return;
   cm.focus();
   cm.showHint({ hint: csharpHint, completeSingle: false });
 });
@@ -1340,6 +1717,7 @@ $("hintBtn").addEventListener("pointerdown", function (e) {
 /* 鼠标悬停 */
 cm.getWrapperElement().addEventListener("mousemove", function (e) {
   clearTimeout(tipTimer);
+  if (e.buttons) { hideTip(); return; }
   tipTimer = setTimeout(function () {
     const pos = cm.coordsChar({ left: e.clientX, top: e.clientY }, "window");
     const info = lookupAt(cm, pos.line, pos.ch);
@@ -1351,6 +1729,8 @@ cm.getWrapperElement().addEventListener("mouseleave", function () {
   clearTimeout(tipTimer);
   hideTip();
 });
+cm.getWrapperElement().addEventListener("pointerdown", function () { clearTimeout(tipTimer); hideTip(); });
+cm.on("scroll", function () { clearTimeout(tipTimer); hideTip(); });
 
 /* 触摸长按（无鼠标时的降级） */
 let touchTimer = null;
@@ -1653,7 +2033,7 @@ function useNativeApps(list) {
 
 /* 打开搭子选择器 */
 async function openPicker() {
-  $("pickWrap").classList.add("open");
+  openDialog("pickWrap", "pickFilter");
   $("pickFilter").value = "";
 
   if (pickLoaded) { renderPickList(""); return; }
@@ -1763,6 +2143,14 @@ function renderPickList(q) {
     row.appendChild(badge);
     row.appendChild(info);
     row.appendChild(cam);
+    info.tabIndex = 0;
+    info.setAttribute("role", "button");
+    info.setAttribute("aria-label", "选择 " + it.name);
+    info.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault(); e.stopPropagation(); chooseApp(it.pkg, it.name, it.icon);
+      }
+    });
     row.addEventListener("click", function () { chooseApp(it.pkg, it.name, it.icon); });
     list.appendChild(row);
   });
@@ -1777,7 +2165,7 @@ function chooseApp(pkg, name, icon) {
   if (icon) {
     storageSet("miccode-icon-" + pkg, icon);
   }
-  $("pickWrap").classList.remove("open");
+  closeDialog("pickWrap");
   refreshSplitBtn();
   doSplit();                    // 选完立刻分屏
 }
@@ -1825,6 +2213,7 @@ $("dsBtn").addEventListener("click", function (e) {
    长按从来没走完过 —— 这就是"不灵敏"的根源。
    现在改成：移动超过 14px 才算放弃，1~2mm 的抖动忽略不计。 */
 $("dsBtn").addEventListener("pointerdown", function (e) {
+  if (e.button !== 0) return;
   clearTimeout(dsPressTimer);
   pressX = e.clientX;
   pressY = e.clientY;
@@ -1845,12 +2234,17 @@ $("dsBtn").addEventListener("pointermove", function (e) {
   $("dsBtn").addEventListener(ev, function () { clearTimeout(dsPressTimer); });
 });
 // 长按在 WebView 里可能触发系统的文本选择/上下文菜单，抢走后续事件
-$("dsBtn").addEventListener("contextmenu", function (e) { e.preventDefault(); });
+$("dsBtn").addEventListener("contextmenu", function (e) { e.preventDefault(); openPicker(); });
+$("dsBtn").addEventListener("keydown", function (e) {
+  if ((e.altKey && e.key === "ArrowDown") || (e.shiftKey && e.key === "F10")) {
+    e.preventDefault(); openPicker();
+  }
+});
 
 /* 选择器交互 */
-$("pickClose").addEventListener("click", function () { $("pickWrap").classList.remove("open"); });
+$("pickClose").addEventListener("click", function () { closeDialog("pickWrap"); });
 $("pickWrap").addEventListener("click", function (e) {
-  if (e.target === $("pickWrap")) $("pickWrap").classList.remove("open");
+  if (e.target === $("pickWrap")) closeDialog("pickWrap");
 });
 $("pickFilter").addEventListener("input", function () { renderPickList(this.value); });
 $("pickAdd").addEventListener("click", function () {
@@ -1923,7 +2317,7 @@ function openFile(f) {
   scanVars(cm.getValue());
   flushNow();
   refreshCurFile();
-  $("fileWrap").classList.remove("open");
+  closeDialog("fileWrap");
   cm.focus();      // 同 importText：面板关掉后让按键立刻落到编辑器
   toast("已打开 " + f.name);
 }
@@ -1935,7 +2329,7 @@ function newFile() {
   varsDirty = true;
   scanVars("");
   refreshCurFile();
-  $("fileWrap").classList.remove("open");
+  closeDialog("fileWrap");
   $("fileName").value = "";
   flushNow();
   cm.focus();
@@ -1955,6 +2349,14 @@ function renderFileList() {
     row.className = "pick-item" + (f.name === CUR_FILE ? " cur" : "");
 
     const info = document.createElement("div");
+    info.tabIndex = 0;
+    info.setAttribute("role", "button");
+    info.setAttribute("aria-label", "打开 " + f.name);
+    info.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault(); e.stopPropagation(); openFile(f);
+      }
+    });
     const d = new Date(f.ts);
     const when = (d.getMonth() + 1) + "-" + d.getDate() + " " +
                  String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
@@ -2021,14 +2423,14 @@ function renderFileList() {
 function openFilePanel(focusName) {
   $("fileName").value = CUR_FILE || "";
   renderFileList();
-  $("fileWrap").classList.add("open");
+  openDialog("fileWrap", focusName ? "fileName" : "fileClose");
   if (focusName) $("fileName").focus();
 }
 
 $("fileBtn").addEventListener("click", () => openFilePanel(false));
-$("fileClose").addEventListener("click", () => $("fileWrap").classList.remove("open"));
+$("fileClose").addEventListener("click", () => closeDialog("fileWrap"));
 $("fileWrap").addEventListener("click", (e) => {
-  if (e.target === $("fileWrap")) $("fileWrap").classList.remove("open");
+  if (e.target === $("fileWrap")) closeDialog("fileWrap");
 });
 $("fileSaveBtn").addEventListener("click", () => saveFile($("fileName").value));
 $("fileName").addEventListener("keydown", (e) => {
@@ -2169,7 +2571,7 @@ function importFile(file) {
       toast(r.skipped ? "只支持 .cs / .txt 文件" : "文件是空的或读取失败", true);
       return;
     }
-    $("fileWrap").classList.remove("open");
+    closeDialog("fileWrap");
     toast("已导入 " + r.lastName);
   });
 }
@@ -2203,7 +2605,7 @@ $("fileImport").addEventListener("click", function () {
   inp.addEventListener("change", async function () {
     const r = await importFiles(inp.files);
     if (!r.ok) { toast("没找到可用的 .cs / .txt 文件", true); return; }
-    $("fileWrap").classList.remove("open");
+    closeDialog("fileWrap");
     const skipped = r.bad + r.skipped;
     toast(r.ok === 1 ? "已导入 " + r.lastName
                      : "已导入 " + r.ok + " 个文件" + (skipped ? "，跳过 " + skipped + " 个" : ""));
@@ -2306,7 +2708,7 @@ async function ghImport(url) {
       if (res === "empty") { toast("文件是空的", true); return; }
       if (res === "storage_error") return;
       renderFileList(); refreshCurFile();
-      $("fileWrap").classList.remove("open");
+      closeDialog("fileWrap");
       toast("已拉取 " + CUR_FILE);
     } catch (e) {
       toast("网络错误：" + e.message + "（可能需要代理）", true);
@@ -2460,17 +2862,61 @@ sel.addEventListener("change", function () {
 
 /* 快捷键 */
 document.addEventListener("keydown", function (e) {
-  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); doRun(); }
+  const target = e.target;
+  const isFormField = target && !cm.getWrapperElement().contains(target) &&
+    (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable);
+  const modal = [$("fileWrap"), $("pickWrap")].find(function (wrapper) { return wrapper.classList.contains("open"); });
+  if (modal && e.key === "Escape") {
+    e.preventDefault(); closeDialog(modal.id); return;
+  }
+  if (modal && (e.ctrlKey || e.metaKey) && ["f", "h"].includes(e.key.toLowerCase())) {
+    e.preventDefault();
+    const input = modal.id === "fileWrap" ? $("fileName") : $("pickFilter");
+    input.focus(); input.select(); return;
+  }
+  if (e.key === "F6" && !modal) {
+    e.preventDefault();
+    const stops = [cm.getInputField(), $("fileBtn"), $("stdin"), $("output"), $("findBtn")];
+    $("output").tabIndex = 0;
+    let index = stops.indexOf(document.activeElement);
+    if (cm.hasFocus()) index = 0;
+    const next = (index + (e.shiftKey ? -1 : 1) + stops.length) % stops.length;
+    if (next === 0) cm.focus();
+    else { if (next === 2) $("stdinPanel").open = true; stops[next].focus(); }
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+    e.preventDefault(); openFilePanel(false); return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "F")) {
+    e.preventDefault(); openFindBar(false); return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "h" || e.key === "H")) {
+    e.preventDefault(); openFindBar(true); return;
+  }
+  if (e.key === "F3") {
+    e.preventDefault();
+    const wasOpen = $("findBar").classList.contains("open");
+    if (!wasOpen) openFindBar(false);
+    refreshSearchMatches();
+    if (!wasOpen) activeSearchIndex = e.shiftKey ? 0 : searchMatches.length - 1;
+    selectSearchMatch(e.shiftKey ? -1 : 1);
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isFormField) { e.preventDefault(); doRun(); }
   if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
     e.preventDefault();
     // 已命名文件直接存；未命名的打开面板让起名字
-    if (CUR_FILE) { saveFile(CUR_FILE); }
+    if (CUR_FILE && !e.shiftKey) { saveFile(CUR_FILE); }
     else { openFilePanel(true); }
   }
   if (e.key === "Escape") {
     hideTip();
-    $("pickWrap").classList.remove("open");
-    $("fileWrap").classList.remove("open");
+    if ($("findBar").classList.contains("open")) closeFindBar();
+    else {
+      closeDialog("pickWrap");
+      closeDialog("fileWrap");
+    }
   }
 });
 
@@ -2478,6 +2924,7 @@ document.addEventListener("keydown", function (e) {
 loadSymbols();
 loadEnv();
 updateSigbar();
+applyEditorRatio(editorRatio);
 cm.focus();
 </script>
 </body>

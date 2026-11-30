@@ -2,7 +2,7 @@
 
 MiCCode 是一款面向 Android 平板和手机的 C# / Unity 脚本编辑器。编辑、补全和 API 查询可离线使用；如需编译运行，可连接 Termux 或 PC 上的本地服务。
 
-**当前源码版本：v2.10（Android versionCode 21）**
+**当前源码版本：v2.11（Android versionCode 22）**
 
 ## 获取
 
@@ -17,12 +17,15 @@ APK 发布包请从 [GitHub Releases](https://github.com/cxkdz/MiCCode/releases)
 | Unity API | 协程、常用生命周期回调、UGUI、TextMesh Pro |
 | 自动模式识别 | 检测到 MonoBehaviour、Coroutine、UnityEngine 或 TMP 等脚本特征时切换 Unity 补全；可手动切换 |
 | 整理缩进 | 整理全文或选中行；快捷键 Alt+Shift+F |
+| 桌面键鼠 | Ctrl+F 查找、Ctrl+H 替换、拖动分隔线调整编辑器与输出区 |
 | 文件管理 | 新建、保存、打开、删除、草稿自动保存 |
 | 导入与导出 | .cs / .txt、多选、文件夹、GitHub 公开仓库及本地导出 |
 | 控制台输入 | 为 Console.ReadLine() 提供逐行输入 |
 | 运行代码 | 通过 Termux Mono 或局域网 PC 服务编译并运行纯 C# 程序 |
 
-基本快捷键：Ctrl+S 打开文件面板，Ctrl+Enter 运行代码。
+基本快捷键：Ctrl+S 保存（未命名时提示命名），Ctrl+O 打开文件面板，Ctrl+Shift+S 另存为，Ctrl+Enter 运行代码。
+
+编辑快捷键：Ctrl+Space 手动补全，Ctrl+/ 切换行注释，Alt+Z 切换自动换行，Alt+Shift+F 整理缩进；F3 / Shift+F3 跳到下一个 / 上一个查找结果。F6 / Shift+F6 在编辑器、文件、程序输入、输出和查找按钮间切换焦点；对话框内可用 Tab / Shift+Tab 导航，Escape 关闭并返回原焦点。
 
 ## 两种补全模式
 
@@ -69,7 +72,7 @@ python server.py --host 0.0.0.0
 
 ## 索引与补全的边界
 
-当前符号表由 16 个 Unity 模块 XML 与手写补充生成，包含 14,277 条生成器统计索引项和 1,368 个类型。统计项包括 Unity XML 成员及基础类库、生命周期、UGUI / TextMesh Pro 补充。
+当前符号表包含 Unity 2022.3 安装中的 72 个模块、19,998 条索引项和 1,998 个类型。生成器会扫描目录中的全部 `UnityEngine.*Module.xml`，再合并基础类库、生命周期、UGUI / TextMesh Pro 补充；因此新安装版本中的模块也会纳入索引。
 
 补全使用离线符号表和轻量语法推断，不是 Roslyn 语言服务器。因此它不会完整解析跨文件引用、泛型约束或重载解析；成员推断主要适用于当前文件中可识别的变量声明。短类型名对应的命名空间也可能存在冲突，自动补 using 后请检查结果。
 
@@ -104,7 +107,26 @@ python build_symbols.py "D:/Unity/Editor/Data/Managed/UnityEngine" -o symbols.js
 
 - build_symbols.py 从 Unity XML 生成类型、成员与命名空间索引。
 - bcl_symbols.py 补充常用基础类库、Unity 生命周期函数、UGUI 和 TextMesh Pro 符号。
-- 更多 Unity XML 模块可加入 build_symbols.py 顶部的模块列表。
+- 生成器自动发现传入目录中的 UnityEngine 模块，无需维护模块白名单；独立 Package 的类型仍需额外收录。
+
+## 回归测试
+
+在仓库根目录运行符号生成器测试：
+
+~~~bash
+python -m unittest discover -s miccode -p test_build_symbols.py -v
+~~~
+
+前端测试使用 Node.js 22+ 和 Windows Edge，无额外 npm 依赖。先在一个终端启动本地服务，再在另一个终端运行：
+
+~~~bash
+cd miccode
+python server.py --port 8765 --no-browser
+# 另一终端，同样进入 miccode 目录
+node test_editor.cjs
+~~~
+
+测试会用临时独立浏览器环境验证短前缀、PlayerPrefs、多模块 API、继承 / 数组 / 嵌套泛型推断、键盘查找与批量替换、对话框焦点、鼠标分栏、悬停、响应式高度和 Ctrl+Enter 编译运行（运行测试需要可用的 C# 编译器）。不会读取个人浏览器配置。
 
 ## 许可
 

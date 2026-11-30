@@ -9,7 +9,7 @@
 | 两种模式 | 左上角切换「C# 脚本 / Unity 脚本」，只载入对应的 API 集合 |
 | 语法高亮 | C# 关键字、字符串、注释、行号、括号自动配对 |
 | 关键字补全 | 打 `pu` → 弹出 `public` |
-| 类型补全 | Unity 模式支持 UnityEngine、协程、UGUI 和 TextMesh Pro 常用类型；检测到 Unity 脚本时自动切换 |
+| 类型补全 | Unity 模式支持从 Unity 全部模块索引、协程、UGUI 和 TextMesh Pro；`PlayerPrefs` 等 Unity 类型自动触发模式识别 |
 | 成员补全 | 打 `Console.` → 列出 `WriteLine / Write / ReadLine / ReadKey / Clear` |
 | 上下文补全（L2） | 先写 `StringBuilder sb = new StringBuilder();`，再打 `sb.` → 列出 StringBuilder 的成员 |
 | 继承成员补全 | 类声明为 `: MonoBehaviour` 后，打 `Sta` → 第一候选就是 `StartCoroutine` |
@@ -17,11 +17,12 @@
 | 悬停签名 | 鼠标停在 `WriteLine` 上 → 浮窗列出全部重载 + 说明；触摸屏长按 450ms 也能触发 |
 | 底部签名栏 | 光标停在任何标识符上，底栏显示它的签名和说明 |
 | 整理缩进 | 点「整理缩进」重排全文；选中代码时只整理选中行（`Alt+Shift+F`） |
+| 键鼠编辑 | `Ctrl+F` 查找、`Ctrl+H` 替换、分隔线可用鼠标拖动或聚焦后按方向键调整编辑器 / 输出区比例 |
 | 一键运行 | 点「运行」或按 `Ctrl+Enter`，编译并在右侧显示输出 |
 | 控制台输入 | 展开输出区里的「程序输入」，逐行填写内容供 `Console.ReadLine()` 读取 |
 | 发给搭档 | 一键把当前代码复制到剪贴板，切到 AI 粘贴即可（快捷键 `Ctrl+Shift+C`） |
 | 自动分屏 | 点「搭子」把 AI 应用放到相邻窗口；列表来自设备真实安装的应用，带真实图标 |
-| 文件管理 | 「文件」按钮（`Ctrl+S`）：新建、命名保存、打开、删除；保存时连 C#/Unity 模式一起记录 |
+| 文件管理 | 「文件」按钮或 `Ctrl+O`：新建、命名保存、打开、删除；`Ctrl+S` 保存，`Ctrl+Shift+S` 另存为；保存时连 C#/Unity 模式一起记录 |
 | 导入 .cs | 文件面板的「导入 .cs」：从设备里选 .cs / .txt 文本文件，自动去 BOM、猜模式、进文件列表 |
 | 导入 .cs | 「导入 .cs」**支持多选**：长按第一个文件后勾选多个，一次全部导入 |
 | 导入文件夹 | 「导入文件夹」：进到目标文件夹后**必须按屏幕底部的「使用此文件夹」**才会生效（Android 目录选择器的固定交互，点文件夹本身只是进入）；递归收所有 .cs，上限 60 个/单文件 200KB |
@@ -29,14 +30,16 @@
 | 导出 | 列表每行的 `↓`：APK 写到 `下载/MiCCode/`（重名自动加 (1)），浏览器直接下载 |
 | 草稿保护 | 未命名内容自动存 localStorage；已保存的文件编辑时自动同步 |
 
-符号表规模：**14277 条索引项（含 Unity XML 与手写补充），共 1368 个类型**。
+键鼠快捷键还包括：`Ctrl+Space` 手动补全、`Ctrl+/` 切换行注释、`Alt+Z` 切换自动换行、`F3 / Shift+F3` 跳转查找结果、`F6 / Shift+F6` 切换主要区域焦点。文件和搭子对话框支持 `Tab / Shift+Tab` 导航及 `Escape` 关闭、恢复焦点。
+
+符号表由全部 `UnityEngine.*Module.xml` 模块动态生成，并合并 BCL、UGUI、TMP 补充。Unity 2022.3 的完整扫描包含 **72 个模块、约 19,998 条索引项、1,998 个类型**；其他 Unity 版本随所安装的模块变化。
 
 ### 两种模式的区别
 
 | | C# 脚本 | Unity 脚本 |
 |---|---|---|
 | 补全用的 API | 基础类库（`Console`、`String`、`Random`、`File` 等） | 加上 13000+ 条 Unity API 和 UI/TMP 常用符号 |
-| 候选列表 | 干净，打 `p` 只出 4 个关键字 | 打 `p` 会带上 `ParticleSystem` 等 |
+| 候选列表 | 基础库优先；自动模式下输入至少 3 个字符时也提供 Unity 类型候选，选中后启用 Unity API | 包含 Unity 类型与成员 |
 | 能不能运行 | 能 | **不能**，只用来写和查签名 |
 
 代码中出现 `MonoBehaviour`、`Coroutine`、`using UnityEngine;` 等 Unity 特征时会自动切到 Unity 模式，避免 Unity API 被基础 C# 模式过滤。
@@ -205,7 +208,7 @@ python server.py --no-browser
 
 ## 打包成 APK
 
-`apk/MiCCode.apk` 是已经打好签名的安装包（约 774 KB，v2.10 / versionCode 21）。
+`apk/MiCCode.apk` 是已经打好签名的安装包（v2.11 / versionCode 22）。
 
 ### 界面在 APK 里，编译在 Termux 里
 
@@ -336,7 +339,7 @@ list.        // ✅ 能列出 Add / Remove / Count ...
 foo.         // ❌ 如果 foo 的类型不是在上面那种写法里声明的，推断不出来
 ```
 
-跨文件、方法返回值类型、泛型推断都解析不了——那是 Roslyn 的活，安卓上做不到。
+当前支持当前文件中可识别的声明、数组、嵌套泛型的容器类型以及常用 Unity 继承链。尚未完整实现跨文件语义分析、方法返回值链式推断或泛型实参传播。
 
 ---
 
@@ -364,8 +367,7 @@ Unity 升级或换版本后，重新生成：
 python build_symbols.py "D:/unity/2022.3.48t7/Editor/Data/Managed/UnityEngine"
 ```
 
-想收录更多模块（比如 UI、XR），改 `build_symbols.py` 顶部的 `MODULES` 列表。
-想收录 `UnityEditor.*`（编辑器扩展开发用），把 `INCLUDE_EDITOR` 改成 `True`。
+生成器会自动读取传入目录里的所有 `UnityEngine.*Module.xml`，包含 UIElements、XR、VFX 等已安装模块，无需维护模块白名单。目前只生成运行时 API；UnityEditor 扩展和未安装的独立 Package 不会自动收录。
 
 ### 扩充基础类库
 
@@ -379,4 +381,4 @@ STRING = [
 ]
 ```
 
-改完重跑 `build_symbols.py` 即可。
+改完重跑 `build_symbols.py` 即可。生成器会自动扫描传入目录里的所有 `UnityEngine.*Module.xml`；不再需要编辑模块白名单。
